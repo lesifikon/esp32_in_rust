@@ -14,6 +14,15 @@ use esp_hal::{
     time::{Duration, Instant},
     main,
 };
+
+use esp_hal::gpio::DriveMode;
+use esp_hal::time::Rate;
+
+// For LEDC
+use esp_hal::ledc::channel::ChannelIFace;
+use esp_hal::ledc::timer::TimerIFace;
+use esp_hal::ledc::{LSGlobalClkSource, Ledc, LowSpeed, channel, timer};
+
 use log::{error, info};
 
 #[panic_handler]
@@ -57,33 +66,66 @@ fn main() -> ! {
     let _gpio16 = peripherals.GPIO16;
     let _gpio20 = peripherals.GPIO20;
 
-    let mut red_led = Output::new(peripherals.GPIO26, Level::Low, OutputConfig::default());
-    let mut green_led = Output::new(peripherals.GPIO27, Level::Low, OutputConfig::default());
-    let button = Input::new(peripherals.GPIO21, InputConfig::default());
-
+    // let mut red_led = Output::new(peripherals.GPIO23, Level::Low, OutputConfig::default());
+    // // let mut green_led = Output::new(peripherals.GPIO22, Level::Low, OutputConfig::default());
+    // // let mut bloe_led = Output::new(peripherals.GPIO21, Level::Low, OutputConfig::default());
+    //
     let delay = Delay::new();
+    //
+    // loop {
+    //     // green_led.set_low();
+    //     // bloe_led.set_low();
+    //     red_led.set_high();
+    //     delay.delay_millis(500);
+    //     red_led.set_low();
+    //     delay.delay_millis(500);
+    // }
+    // let config = esp_hal::Config::default().with_cpu_clock(CpuClock::max());
+    // let peripherals = esp_hal::init(config);
+
+    let led = peripherals.GPIO23;
+    // let led = peripherals.GPIO5;
+
+    let mut ledc = Ledc::new(peripherals.LEDC);
+    ledc.set_global_slow_clock(LSGlobalClkSource::APBClk);
+    let mut lstimer0 = ledc.timer::<LowSpeed>(timer::Number::Timer0);
+    lstimer0
+        .configure(timer::config::Config {
+            duty: timer::config::Duty::Duty8Bit,
+            clock_source: timer::LSClockSource::APBClk,
+            frequency: Rate::from_khz(1),
+        })
+        .unwrap();
+
+    let mut ch_green = ledc.channel(channel::Number::Channel0, led);
+    ch_green
+        .configure(channel::config::Config {
+            timer: &lstimer0,
+            duty_pct: 100,
+            drive_mode: DriveMode::PushPull,
+        })
+        .unwrap();
+
+    let mut ch_red = ledc.channel(channel::Number::Channel1, peripherals.GPIO22);
+    ch_red
+        .configure(channel::config::Config {
+            timer: &lstimer0,
+            duty_pct: 0,
+            drive_mode: DriveMode::PushPull,
+        })
+        .unwrap();
 
     loop {
-        if button.is_high() {
-            // нажата
-            red_led.set_high();
-            green_led_pin(&red_led, &mut green_led, delay);
-            // delay.delay_millis(500);
-        } else {
-            red_led.set_low();
-            // не нажата
-            green_led_pin(&red_led, &mut green_led, delay);
-            // delay.delay_millis(500);
+        for mut step in 0..=200 {
+            if step > 100 {
+                step = 200 - step
+            }
+            info!("{}", step);
+            ch_green.set_duty(100 - step).unwrap();
+            ch_red.set_duty(step).unwrap();
+            delay.delay_millis(50);
         }
     }
 }
 
-fn green_led_pin(red_led: &Output<'_>, green_led: &mut Output<'_>, delay: Delay) {
-    delay.delay_millis(500);
-    if red_led.is_set_high() {
-        green_led.set_high();
-    } else {
-        green_led.set_low();
-    }
-    delay.delay_millis(500);
-}
+
